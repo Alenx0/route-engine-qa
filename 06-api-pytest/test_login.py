@@ -31,14 +31,11 @@ def test_clave_de_hasta_72_bytes_responde_401(largo):
     assert respuesta.status_code == 401
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="BUG-004: bcrypt rechaza claves de mas de 72 bytes y el login responde 500",
-)
 @pytest.mark.parametrize("largo", [73, 100, 1000])
 def test_clave_de_mas_de_72_bytes_debe_responder_401(largo):
     respuesta = intentar_login("a" * largo)
     assert respuesta.status_code == 401
+    assert respuesta.json()["error"] == "Credenciales inválidas"
 
 
 @pytest.mark.skipif(
