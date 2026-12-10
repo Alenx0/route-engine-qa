@@ -1,4 +1,4 @@
-"""BUG-008: el registro responde 500 cuando el rut supera los 20 caracteres.
+"""BUG-008 (SCRUM-21): el registro valida el largo del rut (maximo 20).
 
 Solo contra el ambiente local. Cada ejecucion crea empresas de prueba con
 nombre y correo de contacto distintos y una clave aleatoria que no se guarda.
@@ -11,6 +11,7 @@ import pytest
 import requests
 
 REGISTRO = "http://127.0.0.1:5000/api/auth/register"
+MENSAJE = "El RUT no puede tener más de 20 caracteres"
 
 
 def registrar(rut):
@@ -32,10 +33,15 @@ def test_rut_de_largo_valido_se_acepta():
     assert respuesta.status_code == 201, respuesta.text[:200]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="BUG-008: un rut de mas de 20 caracteres hace fallar el INSERT y responde 500",
-)
-def test_rut_de_mas_de_20_caracteres_debe_responder_400():
-    respuesta = registrar("1" * 25)
-    assert respuesta.status_code == 400
+def test_rut_de_exactamente_20_caracteres_se_acepta():
+    rut = "".join(random.choices("0123456789", k=20))
+    assert len(rut) == 20
+    respuesta = registrar(rut)
+    assert respuesta.status_code == 201, respuesta.text[:200]
+
+
+@pytest.mark.parametrize("largo", [21, 25, 100, 1000])
+def test_rut_de_mas_de_20_caracteres_responde_400(largo):
+    respuesta = registrar("1" * largo)
+    assert respuesta.status_code == 400, respuesta.text[:200]
+    assert respuesta.json().get("error") == MENSAJE
