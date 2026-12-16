@@ -41,6 +41,8 @@ def parse_ids(text):
 # Ids that really belong to company B (legitimate data, not a leak). Read from env vars.
 OWN_EMPLOYEE_IDS = parse_ids(os.environ.get("B_OWN_EMPLOYEE_IDS"))
 OWN_USER_IDS = parse_ids(os.environ.get("B_OWN_USER_IDS"))
+# Red check: NO_AUTO_OWN_IDS=1 disables the discovery below, so B's own data shows up as a difference.
+AUTO_OWN_IDS = not os.environ.get("NO_AUTO_OWN_IDS")
 LEAK_HINTS = ["traceback", "sqlalchemy", "psycopg", "werkzeug"]
 
 
@@ -90,6 +92,37 @@ def headers_b():
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
 
+def ids_from_list(headers, path):
+    response = requests.get(BASE_URL + path, headers=headers, timeout=TIMEOUT)
+    if response.status_code != 200:
+        return set()
+    payload = response.json()
+    items = payload if isinstance(payload, list) else next(
+        (v for v in payload.values() if isinstance(v, list)), []) if isinstance(payload, dict) else []
+    return {i["id"] for i in items if isinstance(i, dict) and isinstance(i.get("id"), int)}
+
+
+def employee_ids_from_backup(headers):
+    """B's own employees, taken from B's backup (checked earlier: it holds only B's rows)."""
+    response = requests.get(
+        BASE_URL + "/api/settings/backup", headers=headers, timeout=TIMEOUT)
+    if response.status_code != 200:
+        return set()
+    rows = response.json().get("data", {}).get("tables", {}).get("employees", [])
+    return {r["id"] for r in rows if isinstance(r, dict) and isinstance(r.get("id"), int)}
+
+
+@pytest.fixture(scope="module")
+def own_ids(headers_b):
+    """Ids that really belong to B: from the env vars plus B's own lists, read when the test runs."""
+    employees, users = set(OWN_EMPLOYEE_IDS), set(OWN_USER_IDS)
+    if AUTO_OWN_IDS:
+        employees |= employee_ids_from_backup(headers_b)
+        employees |= ids_from_list(headers_b, "/api/employees")
+        users |= ids_from_list(headers_b, "/api/settings/users")
+    return {"employees": employees, "users": users}
+
+
 def fill(rule, number):
     return re.sub(r"<int:[^>]+>", str(number), rule)
 
@@ -107,16 +140,16 @@ def same_as_baseline(response, number, baseline_response, baseline):
 
 
 @pytest.mark.parametrize("rule", ROUTES)
-def test_company_b_gets_nothing_for_real_ids(headers_b, rule):
+def test_company_b_gets_nothing_for_real_ids(headers_b, own_ids, rule):
     baseline_response = requests.get(
         BASE_URL + fill(rule, NONEXISTENT_ID), headers=headers_b, timeout=TIMEOUT
     )
     assert baseline_response.status_code < 500, f"baseline gave {baseline_response.status_code}"
     baseline = normalized(baseline_response, NONEXISTENT_ID)
     differences = []
-    own_ids = OWN_USER_IDS if "<int:user_id>" in rule else OWN_EMPLOYEE_IDS
+    mine = own_ids["users"] if "<int:user_id>" in rule else own_ids["employees"]
     for number in IDS_TO_TRY:
-        if number in own_ids:
+        if number in mine:
             continue
         response = requests.get(
             BASE_URL + fill(rule, number), headers=headers_b, timeout=TIMEOUT)
