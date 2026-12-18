@@ -2,7 +2,7 @@
 SCRUM-12: the API must reject forged, altered or malformed tokens.
 
 A protected endpoint (GET /api/settings) is called with several bad tokens.
-Every one must be rejected with a clear 4xx (401 or 422), never 200 and never 500,
+Every one must be rejected with a clear 4xx 401, never 200 and never 500,
 and the response must not leak internal details.
 
 Requires a verified ADMIN test account. Credentials come from environment
@@ -25,7 +25,7 @@ QA_USER = os.environ.get("SETTINGS_QA_USER")
 QA_PASSWORD = os.environ.get("SETTINGS_QA_PASSWORD")
 TIMEOUT = 10
 PROTECTED_URL = f"{BASE_URL}/api/settings"
-REJECTED = (401, 422)
+REJECTED = (401,)
 LEAK_HINTS = ["traceback", "sqlalchemy",
               "psycopg", "werkzeug", "secret", "select "]
 
@@ -72,7 +72,7 @@ def call_with(authorization_header):
 
 
 def assert_rejected(response):
-    assert response.status_code in REJECTED, f"expected 401/422, got {response.status_code}"
+    assert response.status_code in REJECTED, f"expected 401, got {response.status_code}"
     body = response.text.lower()
     for hint in LEAK_HINTS:
         assert hint not in body, f"response leaks internal detail: {hint}"
