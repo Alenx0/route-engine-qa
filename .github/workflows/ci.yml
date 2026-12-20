@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  api-tests-discovery:
+    name: API tests (syntax and discovery)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: 06-api-pytest/requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r 06-api-pytest/requirements.txt
+
+      - name: Check syntax
+        run: python -m compileall -q 06-api-pytest
+
+      - name: Discover tests without running them
+        working-directory: 06-api-pytest
+        run: python -m pytest --collect-only -q
+
+  e2e-tests-discovery:
+    name: E2E tests (listing)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: 05-e2e-playwright
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: 05-e2e-playwright/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: List tests without running them
+        run: npx playwright test --list
